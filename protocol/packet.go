@@ -76,17 +76,17 @@ func newPkt0size(cmd Command, size int) (Packet, error) {
 	return &pkt0size{cmd}, nil
 }
 
-//	return the size in bytes of a packet with no payload
+// return the size in bytes of a packet with no payload
 func (pl *pkt0size) Size() uint32 {
 	return 0
 }
 
-//	return the command in the packet
+// return the command in the packet
 func (pl *pkt0size) Cmd() Command {
 	return pl.cmd
 }
 
-//	return the number of element in the payload
+// return the number of element in the payload
 func (pl *pkt0size) Len() int {
 	return 0
 }
@@ -95,12 +95,12 @@ func (pl *pkt0size) Payload() []byte {
 	return []byte{}
 }
 
-//	return the payload at the index i
+// return the payload at the index i
 func (pl *pkt0size) At(_ int) Opaque {
 	return emptyOpaque
 }
 
-//	implements Stringer interface
+// implements Stringer interface
 func (pl *pkt0size) String() string {
 	return fmt.Sprintf("%v SIZE=0 PLSIZE=0", pl.cmd)
 }
@@ -139,22 +139,22 @@ func (pl *pkt0size) WriteTo(w io.Writer) (n int64, err error) {
 	return n, nil
 }
 
-//	create a new packet
+// create a new packet
 func newPkt1len(cmd Command, payload []byte) (Packet, error) {
 	return &pkt1len{cmd, uint32(len(payload)), payload[:]}, nil
 }
 
-//	return the size in bytes of the payload
+// return the size in bytes of the payload
 func (pl *pkt1len) Size() uint32 {
 	return pl.size
 }
 
-//	return the command in the packet
+// return the command in the packet
 func (pl *pkt1len) Cmd() Command {
 	return pl.cmd
 }
 
-//	return the number of element in the payload
+// return the number of element in the payload
 func (pl *pkt1len) Len() int {
 	return 1
 }
@@ -163,7 +163,7 @@ func (pl *pkt1len) Payload() []byte {
 	return pl.raw
 }
 
-//	return the payload at the index i
+// return the payload at the index i
 func (pl *pkt1len) At(i int) Opaque {
 	switch i {
 	case 0:
@@ -173,7 +173,7 @@ func (pl *pkt1len) At(i int) Opaque {
 	}
 }
 
-//	implements Stringer interface
+// implements Stringer interface
 func (pl *pkt1len) String() string {
 	return fmt.Sprintf("%v SIZE=%2d PLSIZE=1", pl.cmd, pl.size)
 }
@@ -222,7 +222,7 @@ func (pl *pkt1len) WriteTo(w io.Writer) (n int64, err error) {
 	return n + 12, nil
 }
 
-//	generic packet with arbitrary payload
+// generic packet with arbitrary payload
 func newPktnlen(cmd Command, payload []byte, expectedLen int) (Packet, error) {
 	lenPayload := len(payload)
 
@@ -255,12 +255,12 @@ func newPktnlen(cmd Command, payload []byte, expectedLen int) (Packet, error) {
 	return pkt, nil
 }
 
-//	return the size in bytes of the payload
+// return the size in bytes of the payload
 func (pl *pktcommon) Size() uint32 {
 	return pl.size
 }
 
-//	return the command in the packet
+// return the command in the packet
 func (pl *pktcommon) Cmd() Command {
 	return pl.cmd
 }
@@ -269,7 +269,7 @@ func (pl *pktcommon) Payload() []byte {
 	return pl.raw
 }
 
-//	return the number of element in the payload
+// return the number of element in the payload
 func (pl *pktcommon) Len() int {
 	if len(pl.idx) < 2 {
 		return 0

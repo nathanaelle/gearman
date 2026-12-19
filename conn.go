@@ -110,7 +110,33 @@ func (nc *netConn) nc() net.Conn {
 				return conn
 			}
 		}
-		time.Sleep(RetryTimeout)
+		nc.dialIfNone()
 	}
 	return &nullConn{nc.network, nc.address}
+}
+
+// dialIfNone établit la connexion quand aucune n'est stockée (premier Dial
+// raté, serveur pas encore à l'écoute). Sans cela, nc() attendait à vie une
+// connexion que seul Redial — déclenché sur EOF ou erreur d'écriture, donc
+// jamais tant que nc() bloque — pouvait créer. Le verrou évite des Dial
+// concurrents ; un échec attend RetryTimeout avant le prochain essai.
+func (nc *netConn) dialIfNone() {
+	nc.lock.Lock()
+	defer nc.lock.Unlock()
+
+	if nc.conn.Load() != nil || !nc.isNotClosed() {
+		return
+	}
+
+	conn, err := net.DialTimeout(nc.network, nc.address, IOTimeout)
+	if err != nil {
+		time.Sleep(RetryTimeout)
+		return
+	}
+	nc.conn.Store(conn)
+
+	// Close a pu passer pendant le Dial : ne pas laisser fuir la connexion.
+	if !nc.isNotClosed() {
+		conn.Close()
+	}
 }
