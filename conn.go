@@ -60,12 +60,17 @@ func (nc *netConn) String() string {
 }
 
 func (nc *netConn) Redial() {
+	// même verrou que dialIfNone : pas de Dial concurrent (fuite de descripteur)
+	nc.lock.Lock()
+	defer nc.lock.Unlock()
+
 	if conn := nc.conn.Load(); conn != nil {
 		conn.(io.Closer).Close()
 	}
 
 	if nc.isNotClosed() {
-		conn, err := net.Dial(nc.network, nc.address)
+		// borné : un hôte injoignable sans RST ne doit pas figer l'émetteur
+		conn, err := net.DialTimeout(nc.network, nc.address, IOTimeout)
 		if conn != nil {
 			nc.conn.Store(conn)
 		}
@@ -93,6 +98,10 @@ func (nc *netConn) Write(b []byte) (int, error) {
 
 func (nc *netConn) CounterAdd(d int32) {
 	atomic.AddInt32(&nc.counter, d)
+}
+
+func (nc *netConn) resetCounter() {
+	atomic.StoreInt32(&nc.counter, 0)
 }
 
 func (nc *netConn) IsZeroCounter() bool {
