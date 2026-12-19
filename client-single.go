@@ -11,6 +11,7 @@ type (
 		pool
 		configured bool
 		jobs       map[string]Task
+		ids        map[*task]string
 		mQueue     chan Message
 		reqQueue   []Task
 		climutex   *sync.Mutex
@@ -23,6 +24,7 @@ func SingleServerClient(ctx context.Context, debug *log.Logger) Client {
 	c := new(singleServer)
 	c.mQueue = make(chan Message, 10)
 	c.jobs = make(map[string]Task)
+	c.ids = make(map[*task]string)
 	c.climutex = new(sync.Mutex)
 	c.pool.newPool(ctx, c.mQueue)
 
@@ -61,6 +63,14 @@ func (c *singleServer) Submit(req Task) Task {
 	c.climutex.Lock()
 	defer c.climutex.Unlock()
 
+	// tâche liée à un contexte (NewTaskContext) : le client l'oublie dès
+	// qu'elle est abandonnée ; déjà abandonnée, elle n'est pas envoyée
+	if t, ok := req.(*task); ok && t.abandonable {
+		if !t.setOnAbandon(func() { c.forget(t) }) {
+			return req
+		}
+	}
+
 	c.reqQueue = append(c.reqQueue, req)
 
 	c.reply.Send(req.Packet())
@@ -72,8 +82,41 @@ func (c *singleServer) AssignTask(tid TaskID) {
 	c.climutex.Lock()
 	defer c.climutex.Unlock()
 
-	c.jobs[tid.String()] = c.reqQueue[0]
+	req := c.reqQueue[0]
 	c.reqQueue = c.reqQueue[1:]
+
+	// abandonnée avant son JOB_CREATED : le job existe côté serveur mais plus
+	// personne ne l'attend, ses réponses tomberont sur NilTask
+	if _, abandoned := req.(*tombTask); abandoned {
+		return
+	}
+
+	sTID := tid.String()
+	c.jobs[sTID] = req
+	if t, ok := req.(*task); ok && t.abandonable {
+		c.ids[t] = sTID
+	}
+}
+
+// forget retire du client une tâche abandonnée. En file d'attente d'un
+// JOB_CREATED, elle est remplacée par une pierre tombale (la file se lit par
+// position : la supprimer décalerait les identifiants de toutes les suivantes).
+func (c *singleServer) forget(t *task) {
+	c.climutex.Lock()
+	defer c.climutex.Unlock()
+
+	if sTID, ok := c.ids[t]; ok {
+		delete(c.jobs, sTID)
+		delete(c.ids, t)
+		return
+	}
+
+	for i, queued := range c.reqQueue {
+		if queued == Task(t) {
+			c.reqQueue[i] = &tombTask{}
+			return
+		}
+	}
 }
 
 func (c *singleServer) GetTask(tid TaskID) Task {
@@ -93,6 +136,9 @@ func (c *singleServer) ExtractTask(tid TaskID) Task {
 	sTID := tid.String()
 	if res, ok := c.jobs[sTID]; ok {
 		delete(c.jobs, sTID)
+		if t, ok := res.(*task); ok {
+			delete(c.ids, t)
+		}
 		return res
 	}
 	return NilTask

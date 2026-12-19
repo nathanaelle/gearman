@@ -39,6 +39,18 @@ w.AddServers( gearman.NetConn("tcp","localhost:4730") )
 bytes_val, err_if_any := cli.Submit( NewTask("some task", []byte("some byte encoded payload")) ).Value()
 ```
 
+### Bounding the wait of a Client
+
+```
+ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+defer cancel()
+
+// Value() returns an error wrapping ctx.Err() when ctx ends first ;
+// the Client forgets the Task, no goroutine survives
+bytes_val, err := cli.Submit( gearman.NewTaskContext(ctx, "some task", payload) ).Value()
+if errors.Is(err, context.DeadlineExceeded) { /* ... */ }
+```
+
 ## Features
 
   * Worker Support
