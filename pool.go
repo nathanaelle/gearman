@@ -14,6 +14,23 @@ var (
 	RetryTimeout = 50 * time.Millisecond
 )
 
+// contextBinder : Conn que le pool lie à son contexte (netConn).
+type contextBinder interface {
+	bindContext(context.Context)
+}
+
+// connWaiter : Conn capable d'attendre sa connexion avant qu'on calcule une
+// deadline (netConn). Pour les autres Conn, l'attente est sans objet.
+type connWaiter interface {
+	waitConn()
+}
+
+func waitConn(c Conn) {
+	if w, ok := c.(connWaiter); ok {
+		w.waitConn()
+	}
+}
+
 // counterResetter : Conn dont le compteur de GRAB_JOB en vol peut être remis
 // à zéro à la reconnexion (netConn ; non exporté pour ne pas élargir Conn).
 type counterResetter interface {
@@ -43,6 +60,9 @@ func (p *pool) addServer(server Conn) (PacketEmiter, error) {
 		return nil, errors.New("server already exists: " + server.String())
 	}
 
+	if b, ok := server.(contextBinder); ok {
+		b.bindContext(p.ctx)
+	}
 	pktemiter, reconnect := p.packetEmiter(server)
 	p.pool[server] = pktemiter
 	p.Unlock()
@@ -149,6 +169,7 @@ func (p *pool) rloop(server Conn, pktemiter PacketEmiter, reconnect func()) {
 			return
 
 		default:
+			waitConn(server)
 			server.SetReadDeadline(time.Now().Add(IOTimeout))
 			pkt, err = pf.Packet()
 
@@ -188,6 +209,7 @@ func (p *pool) packetEmiter(server Conn) (PacketEmiter, func()) {
 			r.resetCounter()
 		}
 		for _, h := range p.handlerNames() {
+			waitConn(server)
 			server.SetWriteDeadline(time.Now().Add(IOTimeout))
 			// une erreur ici est rattrapée par l'écriture suivante, qui
 			// relance la reconnexion
@@ -212,6 +234,7 @@ func (p *pool) packetEmiter(server Conn) (PacketEmiter, func()) {
 		defer lock.Unlock()
 
 		for {
+			waitConn(server)
 			server.SetWriteDeadline(time.Now().Add(IOTimeout))
 			if _, err := data.WriteTo(server); err == nil {
 				return
